@@ -1,0 +1,8 @@
+---
+// Marks a project deployed within RECENT_DAYS of the build. DECISIONS.md #30.
+import Tag from './Tag.astro';
+import { RECENT_DAYS } from '../utils/ci-status';
+---
+
+<Tag text="Recently deployed" variant="success" className="recent-deploy" />
+<span class="sr-only">(within {RECENT_DAYS} days of this build)</span>

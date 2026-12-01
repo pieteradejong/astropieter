@@ -5,6 +5,9 @@ import Layout from '../../layouts/Default.astro';
 import Tag from '../../components/Tag.astro';
 import DemoBadge from '../../components/DemoBadge.astro';
 import AuthorshipNote from '../../components/AuthorshipNote.astro';
+import LatestDeploy from '../../components/LatestDeploy.astro';
+import RecentDeployBadge from '../../components/RecentDeployBadge.astro';
+import { getCiStatus } from '../../utils/ci-status';
 
 export async function getStaticPaths() {
 	const projects = await getCollection('projects');
@@ -17,6 +20,8 @@ export async function getStaticPaths() {
 const project = Astro.props;
 const { title, description, techStack, githubUrl, demoUrl, keyFeatures, technicalHighlights, impact, tags, hero, heroAlt, aiGenerated } = project.data;
 const { Content } = await render(project);
+// Same build-time status as the /projects card (DECISIONS.md #30).
+const status = githubUrl ? await getCiStatus(githubUrl, demoUrl) : null;
 ---
 
 <Layout title={title} description={description}>
@@ -27,6 +32,7 @@ const { Content } = await render(project);
 			
 			<div class="demo-status">
 				<DemoBadge hasDemo={Boolean(demoUrl)} />
+				{status?.recent && <RecentDeployBadge />}
 			</div>
 			<div class="tech-stack">
 				{techStack.map((tech) => (
@@ -48,6 +54,8 @@ const { Content } = await render(project);
 					)}
 				</div>
 			)}
+
+			{status && <LatestDeploy status={status} demoUrl={demoUrl} />}
 		</header>
 
 		{hero && (
@@ -120,6 +128,9 @@ const { Content } = await render(project);
 	}
 
 	.demo-status {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
 		margin-bottom: 0.75rem;
 	}
 

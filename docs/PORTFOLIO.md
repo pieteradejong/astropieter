@@ -76,7 +76,10 @@ decided, the page stays.
 1. The repo meets Tier A. If it is going public for this, run the go-public checklist
    (`security-and-privacy.md` §5) first. New repos start private. A hosted demo comes from the
    workspace deploy pipeline (dotfiles `docs/deploy-pipeline.md`): the project's own Vercel
-   project, gated on its CI.
+   project, gated on its CI. Every deploy of it, first or latest, is `deploy-project --dry-run`
+   then `--yes` in the project repo (dotfiles D81). For a listed public repo, that ends by
+   rebuilding this site, so the card and the detail page show the new deploy
+   (`../DECISIONS.md` #30).
 2. The page lives in the project repo, as `portfolio.md` at its root:
    - frontmatter against the schema, plus `public: true|false`, plus the body;
    - `hero` is a path inside that repo (jpg, png or webp);

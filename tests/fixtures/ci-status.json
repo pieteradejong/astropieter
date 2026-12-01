@@ -1,0 +1,24 @@
+{
+	"_comment": "Invented CI/deploy states for tests (DECISIONS #30). Keys are owner/repo of pages on the site; states, dates and SHAs are made up. Build time is pinned by CI_STATUS_NOW=2026-01-15T12:00:00Z (see test.sh).",
+	"pieteradejong/cnc-web": {
+		"ci": "passing",
+		"deploy": "live",
+		"deployedAt": "2026-01-14T09:30:00Z",
+		"deploySha": "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	},
+	"pieteradejong/chokepoints-globe": {
+		"ci": "passing",
+		"deploy": "live",
+		"deployedAt": "2025-11-01T08:00:00Z",
+		"deploySha": "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	},
+	"pieteradejong/terra": {
+		"ci": "failing",
+		"deploy": "failed",
+		"deployedAt": "2026-01-13T10:00:00Z",
+		"deploySha": "3333333ccccccccccccccccccccccccccccccccc"
+	},
+	"pieteradejong/devops": {
+		"ci": "running"
+	}
+}

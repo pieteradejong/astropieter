@@ -3,11 +3,18 @@
 Older open items for this site live in `~/dev/TODO.md` § astropieter. Items from 2026-10-23 on are
 kept here.
 
+- [ ] 2026-11-19 — **Check `link-report` green after merging `feat/latest-deploy`**: the Deploy label
+      no longer links to `/deployments` (DECISIONS #30); re-run `gh workflow run link-report.yml` on
+      `main` and confirm the two 404s are gone, then tick the item below.
+- [ ] 2026-11-17 — **`link-report` red on `main` (`f14dded`)**: lychee finds 2 broken links in
+      `/projects/`: `github.com/pieteradejong/chokepoints-globe/deployments` and
+      `.../cnc-web/deployments` → 404. Those repos show no Deployments page; drop the link when a repo
+      has no GitHub deployments, or link the live URL instead. Run 43972115662.
 - [ ] 2026-11-16 — **Merge the devops page** (`sync/devops-page`, tested and pushed 2026-11-17)
       into `main`, which deploys it; then check `/projects/devops/` is live. `docs/SESSIONS.md` 2026-11-16.
 - [ ] 2026-11-16 — **Mobile audit FAILs** (dotfiles D75 skill `mobile-vetting`, run on the local
       `astro preview` of `/`, `/about`, `/blog`: 18 FAIL, 7 WARN; report in
-      `~/dev/audit-reports/mobile-2026-11-16/audit-astro/`). (1) `body-scroller`: `html` and `body`
+      `~/dev/audit-reports/mobile-2026-11-16/audit-astro/`). (1) ~~`body-scroller`~~ fixed 2026-11-19 on `feat/latest-deploy` (`overflow-x: clip`, no fixed height; CHANGELOG § Fixed; audit of `/`, `/about/`, `/blog/` then showed 0 `body-scroller`, 8 `word-split`): `html` and `body`
       both have `overflow: auto`, so `<body>` scrolls instead of the document. iOS Safari's bars never
       collapse and tap-status-bar-to-top fails. Drop `overflow` and the fixed height from `html, body`.
       (2) `word-split` on iPhone SE: "CONTAC/T", "LINKE/DIN", "GITH/UB" in the hero buttons. The box is

@@ -8,12 +8,17 @@ live.
 ## [Unreleased]
 
 ### Added
+- Latest deploy on project pages (DECISIONS #30): the `/projects` card reads "Deploy live · <date>", the detail page has a "Latest deploy" block (state, date, commit, Visit), and a live deploy within 14 days of the build is marked "Recently deployed" on both. The deploy shown is the one the demo's `build-commit` meta says it serves; `Production – <project>` environments count as production.
 - Weekly portfolio sync: `.github/workflows/sync-projects.yml` runs `scripts/sync-projects.sh` on Mondays (or on demand, with `dry_run`). When project pages change, it runs `./test.sh --offline` and opens or updates one PR from `sync/projects`; merging stays manual (DECISIONS #29).
 - Project page "devops", synced from `pieteradejong/devops` (`portfolio.md`, `public: true`), with a screenshot (`src/assets/projects/devops.png`), on branch `sync/devops-page` (2026-11-16).
 - Project page "Chokepoints", synced from `chokepoints-globe` (`portfolio.md`, `public: true`), with its live demo at https://chokepoints-globe.vercel.app (2026-11-14).
 
 ### Changed
+- The card's Deploy label links to the live demo (or the deployed commit), no longer to `<repo>/deployments`, which 404s for repos without GitHub deployments. Fixes the `link-report` failure on `/projects/` (TODO 2026-11-17).
 - Live Emoji Reactions links to `pieteradejong/crowd-pulse`, the renamed `go-service` repo (2026-11-10); the page slug is unchanged.
+
+### Fixed
+- The page scrolls as the document again, not inside `<body>`: `html, body` drop `height: 100%` and use `overflow-x: clip` instead of `hidden`. On iOS Safari the bars now collapse and tap-to-top works (mobile-vetting `body-scroller`, TODO 2026-11-16).
 
 ### Security
 - `astro` 7.3.5 → 7.4.12 (exact pin) for GHSA-mh32-jxcr-mh9f (XSS via attribute injection in dynamic tag names, moderate, affects ≤ 7.4.6), which failed `test.sh`'s `npm audit --audit-level=moderate`. The math pipeline is unchanged: the KaTeX browser fixtures pass on 7.4.12 (2026-11-14).

@@ -6,6 +6,7 @@ import Card from '../components/Card.astro';
 import Tag from '../components/Tag.astro';
 import DemoBadge from '../components/DemoBadge.astro';
 import CiStatus from '../components/CiStatus.astro';
+import RecentDeployBadge from '../components/RecentDeployBadge.astro';
 import { getCiStatus } from '../utils/ci-status';
 
 const allProjects = await getCollection('projects');
@@ -24,9 +25,9 @@ const projects = allProjects.sort((a, b) => {
 // dead one, so the badge can be trusted (DECISIONS.md #4, #5).
 const demoCount = projects.filter((p) => p.data.demoUrl).length;
 
-// CI/CD status per repo, fetched once at build time (DECISIONS.md #28).
+// CI/CD status per repo, fetched once at build time (DECISIONS.md #28, #30).
 const ciStatuses = await Promise.all(
-	projects.map((p) => (p.data.githubUrl ? getCiStatus(p.data.githubUrl) : null)),
+	projects.map((p) => (p.data.githubUrl ? getCiStatus(p.data.githubUrl, p.data.demoUrl) : null)),
 );
 ---
 
@@ -60,6 +61,7 @@ const ciStatuses = await Promise.all(
 							<!-- Demo status and tech stack - always visible -->
 							<div class="demo-status">
 								<DemoBadge hasDemo={Boolean(project.data.demoUrl)} />
+								{ciStatuses[i]?.recent && <RecentDeployBadge />}
 							</div>
 							<div class="tech-stack">
 								{project.data.techStack.map((tech) => (
@@ -103,7 +105,7 @@ const ciStatuses = await Promise.all(
 							</div>
 
 							<!-- CI/CD status of the repo, as of the build - always visible -->
-							{ciStatuses[i] && <CiStatus status={ciStatuses[i]} />}
+							{ciStatuses[i] && <CiStatus status={ciStatuses[i]} demoUrl={project.data.demoUrl} />}
 						</div>
 					</Card>
 					</div>
@@ -199,6 +201,9 @@ const ciStatuses = await Promise.all(
 	}
 
 	.demo-status {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
 		margin-bottom: 0.75rem;
 	}
 

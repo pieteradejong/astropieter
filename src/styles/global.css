@@ -270,10 +270,13 @@ nav a:focus-visible {
 }
 
 /* === Footer: full width, no gradient, sticky to bottom === */
+/* clip, not hidden, and no fixed height: overflow-x: hidden computes
+   overflow-y to auto, and with height: 100% <body> became the scroller, so
+   iOS Safari's bars never collapsed and tap-to-top failed (mobile-vetting
+   body-scroller). body's min-height below keeps the footer at the bottom. */
 html, body {
-  height: 100%;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   box-sizing: border-box;
 }
 *, *::before, *::after {
@@ -427,7 +430,7 @@ nav a.active {
 
 /* Overflow: fix the element, not the page. Long words and URLs wrap; code,
    tables and display math scroll inside their own box (see pre/table above
-   and .katex-display below). html/body overflow-x:hidden above stays as the
+   and .katex-display below). html/body overflow-x: clip above stays as the
    last line of defence, and tests/mobile.spec.ts measures scrollWidth so a
    regression still shows. */
 main, article, .prose {

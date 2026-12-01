@@ -2,6 +2,20 @@
 
 Newest first. Earlier sessions are recorded in `CHANGELOG.md` and `DECISIONS.md` only.
 
+## 2026-11-19 — Latest deploy on project pages (branch `feat/latest-deploy`)
+
+- Plan: one command from a local project to GitHub, Vercel and padj (`deploy-project`, dotfiles),
+  plus the latest deploy on the card, the detail page and as "Recently deployed". This repo's half
+  is done; `deploy-project` is built in a dotfiles worktree (its own records).
+- Built DECISIONS #30. The deploy shown is the one the demo serves. The Deploy label links to the
+  demo, which fixes the lychee 404s. Two findings changed the plan: the deployment's own URL is
+  behind the Vercel login, and environments can be `Production – <project>`.
+- Fixed the site-wide `body-scroller` mobile FAIL (TODO 2026-11-16, item 1).
+- Tests: 8 unit tests, dist and fixture checks, 4 browser tests. A mutation run proved they fail
+  (7 failed, exit 1), and caught one wiring bug that hid failures. `./test.sh` → 313 passed,
+  0 failed.
+- Branched from `sync/devops-page`, so merging this also merges the devops page. Not pushed.
+
 ## 2026-11-16 — devops page
 
 - Synced the "devops" project page from `devops/portfolio.md` (`public: true`) with its screenshot,

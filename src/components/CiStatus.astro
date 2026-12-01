@@ -1,12 +1,15 @@
 ---
-// CI and deploy status of a project's repo, as of the build. DECISIONS.md #28.
-import type { CiStatus } from '../utils/ci-status';
+// CI and deploy status of a project's repo, as of the build. DECISIONS.md #28, #30.
+import { deployLinkOf, formatDeployDate, type CiStatus } from '../utils/ci-status';
 
 interface Props {
 	status: CiStatus;
+	demoUrl?: string;
 }
 
-const { status } = Astro.props;
+const { status, demoUrl } = Astro.props;
+const deployHref = deployLinkOf(status, demoUrl);
+const deployText = `Deploy ${status.deploy}${status.deployedAt ? ` · ${formatDeployDate(status.deployedAt)}` : ''}`;
 const asOf = status.asOf.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 const tone = (s: string) =>
 	s === 'passing' || s === 'live' ? 'ok'
@@ -22,10 +25,13 @@ const tone = (s: string) =>
 				CI {status.ci}
 			</a>
 		)}
-		{status.deploy && (
-			<a href={`${status.repoUrl}/deployments`} class={`ci-item ci-${tone(status.deploy)}`} target="_blank" rel="noopener noreferrer">
-				Deploy {status.deploy}
+		{status.deploy && deployHref && (
+			<a href={deployHref} class={`ci-item ci-deploy ci-${tone(status.deploy)}`} target="_blank" rel="noopener noreferrer">
+				{deployText}
 			</a>
+		)}
+		{status.deploy && !deployHref && (
+			<span class={`ci-item ci-deploy ci-${tone(status.deploy)}`}>{deployText}</span>
 		)}
 		<span class="sr-only">(as of {asOf})</span>
 	</p>
@@ -52,7 +58,7 @@ const tone = (s: string) =>
 		text-decoration: none;
 	}
 
-	.ci-item:hover {
+	a.ci-item:hover {
 		color: var(--accent);
 		text-decoration: underline;
 	}

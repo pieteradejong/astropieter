@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 // Content rendering in a real browser. The markup checks in test.sh prove
 // KaTeX *ran*; these prove the result is what a reader sees: the stylesheet
@@ -183,6 +184,86 @@ test.describe('Projects', () => {
 			page.removeAllListeners();
 		}
 	});
+});
+
+// Latest deploy (DECISIONS #30). test.sh starts the dev server with
+// CI_STATUS_FIXTURE and passes the same file as DEPLOY_FIXTURE, so the states
+// here are known. Against a live site DEPLOY_FIXTURE is unset: skipped.
+test.describe('Latest deploy (fixture)', () => {
+	type Entry = { ci?: string; deploy?: string; deployedAt?: string; deploySha?: string };
+	const file = process.env.DEPLOY_FIXTURE;
+	const now = Date.parse(process.env.DEPLOY_NOW ?? '');
+	const fixture: Record<string, Entry> = file ? JSON.parse(readFileSync(file, 'utf8')) : {};
+	const deployed = Object.entries(fixture).filter(([k, f]) => !k.startsWith('_') && f.deploy);
+	const recent = (f: Entry) =>
+		f.deploy === 'live' && now - Date.parse(f.deployedAt!) >= 0 && now - Date.parse(f.deployedAt!) <= 14 * 86_400_000;
+	test.skip(!file, 'DEPLOY_FIXTURE not set (live site)');
+
+	// The card whose Source Code link points at the repo.
+	const cardFor = (page: Page, repo: string) =>
+		page.locator('.project-item').filter({ has: page.locator(`a[href="https://github.com/${repo}"]`) });
+
+	for (const width of [320, 1000]) {
+		test(`/projects/ marks exactly the recently deployed cards at ${width}px`, async ({ page }) => {
+			await page.setViewportSize({ width, height: 900 });
+			const problems = await openClean(page, '/projects/');
+			for (const [repo, f] of deployed) {
+				const card = cardFor(page, repo);
+				if ((await card.count()) === 0) continue;
+				await expect(card.locator('.recent-deploy'), `${repo} marker`).toHaveCount(recent(f) ? 1 : 0);
+				if (recent(f)) await expect(card.locator('.recent-deploy')).toBeVisible();
+				const label = card.locator('.ci-deploy');
+				await expect(label).toBeVisible();
+				await expect(label).toContainText(`Deploy ${f.deploy}`);
+			}
+			const total = deployed.filter(([, f]) => recent(f)).length;
+			expect(await page.locator('.project-item .recent-deploy').count()).toBeLessThanOrEqual(total);
+			const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+			expect(scroll, 'page is wider than the viewport').toBeLessThanOrEqual(client);
+			expect(problems).toEqual([]);
+		});
+	}
+
+	for (const scheme of ['light', 'dark'] as const) {
+		test(`detail pages show the Latest deploy block at 320px (${scheme})`, async ({ page }) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.setViewportSize({ width: 320, height: 900 });
+			const index = await (await page.request.get('/projects/')).text();
+			let seen = 0;
+			for (const [repo, f] of deployed) {
+				// The detail link of the card that names this repo.
+				const card = index.split('class="project-item"').find((c) => c.includes(`href="https://github.com/${repo}"`));
+				const path = card?.match(/href="(\/projects\/[^"/]+)"/)?.[1];
+				if (!path) continue;
+				seen++;
+				const problems = await openClean(page, path + '/');
+				const block = page.locator('.latest-deploy');
+				await expect(block, `${path}`).toBeVisible();
+				await expect(block).toContainText(new RegExp(`^Latest deploy\\s*${f.deploy}`, 'i'));
+				await expect(block.locator('code')).toHaveText(f.deploySha!.slice(0, 7));
+				await expect(page.locator('.project-header .recent-deploy')).toHaveCount(recent(f) ? 1 : 0);
+				// Readable and tappable on a phone, and visibly distinct in both themes.
+				const report = await block.evaluate((el) => {
+					const small = [...el.querySelectorAll<HTMLElement>('*')]
+						.filter((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
+						.filter((e) => !e.closest('.sr-only') && parseFloat(getComputedStyle(e).fontSize) < 12)
+						.map((e) => `${e.tagName} ${getComputedStyle(e).fontSize}`);
+					const short = [...el.querySelectorAll<HTMLElement>('a')]
+						.filter((a) => a.getBoundingClientRect().height < 44)
+						.map((a) => `${a.textContent!.trim()} ${a.getBoundingClientRect().height}px`);
+					const cs = getComputedStyle(el);
+					const r = el.getBoundingClientRect();
+					return { small, short, color: getComputedStyle(el.querySelector('p')!).color, bg: cs.backgroundColor, right: r.right };
+				});
+				expect(report.small, 'text under 12px').toEqual([]);
+				expect(report.short, 'links under 44px tall').toEqual([]);
+				expect(report.color, 'text colour equals background').not.toBe(report.bg);
+				expect(report.right, 'block wider than the viewport').toBeLessThanOrEqual(320);
+				expect(problems).toEqual([]);
+			}
+			expect(seen, 'no fixture repo has a page on the site').toBeGreaterThan(0);
+		});
+	}
 });
 
 test.describe('Every blog post', () => {

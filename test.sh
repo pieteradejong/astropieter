@@ -156,6 +156,25 @@ run_browser_tests() {
 	done <<< "$results"
 }
 
+# report_lines: read "PASS\t<msg>" / "FAIL\t<msg>" lines on stdin (the
+# contract of tests/deploy-status-check.mjs) and report each one. No lines at
+# all is a failure: the checker did not run.
+report_lines() {
+	local what="$1" verdict msg n=0
+	while IFS=$'\t' read -r verdict msg; do
+		case "$verdict" in
+			PASS) pass "$msg"; n=$((n + 1)) ;;
+			FAIL) fail "$msg"; n=$((n + 1)) ;;
+		esac
+	done
+	[ "$n" -gt 0 ] || fail "$what produced no results"
+}
+
+# Invented deploy states for the dev server and the browser tests (DECISIONS
+# #30). The clock is pinned so "Recently deployed" is the same on every run.
+DEPLOY_FIXTURE="$PWD/tests/fixtures/ci-status.json"
+DEPLOY_NOW="2026-01-15T12:00:00Z"
+
 # Pieter's prose, pinned by hash (DECISIONS #25). Project descriptions are
 # AI-written and labeled (#23), so they are not in the list; drafts are never
 # built. One line per block: route, sha256 of its visible text, a snippet.
@@ -1516,6 +1535,39 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Deploy status"
+# ---------------------------------------------------------------------------
+# The latest production deploy on the card, the detail page and as "Recently
+# deployed" (DECISIONS #30). Three layers: the pure logic of
+# src/utils/ci-status.ts under node --test (no network); the real build's link
+# targets and card/detail agreement (tests/deploy-status-check.mjs dist); and,
+# in the dev-server section below, exact fixture-driven rendering.
+UNIT_TAP=$(node --experimental-strip-types --no-warnings --test --test-reporter=tap tests/unit/ci-status.node.ts 2>&1)
+UNIT_RC=$?
+while IFS= read -r l; do pass "ci-status unit: ${l#ok * - }"; done < <(grep -E '^ok [0-9]+ - ' <<< "$UNIT_TAP")
+while IFS= read -r l; do fail "ci-status unit: ${l#not ok * - }"; done < <(grep -E '^not ok [0-9]+ - ' <<< "$UNIT_TAP")
+if [ "$UNIT_RC" != 0 ] && ! grep -qE '^not ok' <<< "$UNIT_TAP"; then
+	fail "ci-status unit tests could not run: $(head -3 <<< "$UNIT_TAP" | tr '\n' ' ')"
+elif ! grep -qE '^ok [0-9]+ - ' <<< "$UNIT_TAP"; then
+	fail "ci-status unit tests reported nothing"
+fi
+if [ -f dist/projects/index.html ]; then
+	# Process substitution, not a pipe: a pipe runs report_lines in a subshell
+	# and its pass/fail counts would be lost.
+	report_lines "deploy-status-check (dist)" < <(node tests/deploy-status-check.mjs dist dist)
+else
+	skip "deploy status of the build: no dist/projects/index.html"
+fi
+# The checker and the unit tests must cover the functions the pages use.
+for fn in pickDeployment isRecent deployLinkOf isProductionEnv buildCommitOf formatDeployDate; do
+	if grep -q "$fn" tests/unit/ci-status.node.ts; then
+		pass "ci-status unit tests cover $fn"
+	else
+		fail "ci-status unit tests do not cover $fn"
+	fi
+done
+
+# ---------------------------------------------------------------------------
 section "Portfolio sync"
 # ---------------------------------------------------------------------------
 # scripts/sync-projects.sh against fixtures (SYNC_FROM_DIR), run from a copy in
@@ -1682,7 +1734,10 @@ section "Dev server smoke test"
 npx astro dev stop >/dev/null 2>&1
 
 DEV_LOG=$(mktemp)
-npx astro dev --background --port 4322 > "$DEV_LOG" 2>&1 &
+# The dev server renders the deploy fixture, not GitHub (DECISIONS #30): the
+# browser tests and the fixture checks below then know every state in advance.
+CI_STATUS_FIXTURE="$DEPLOY_FIXTURE" CI_STATUS_NOW="$DEPLOY_NOW" \
+	npx astro dev --background --port 4322 > "$DEV_LOG" 2>&1 &
 DEV_START_PID=$!
 # `--background` returns once the server is up. If the command is still
 # running after 60s it did not detach, and the suite would hang (it did, in
@@ -1727,7 +1782,15 @@ if [ "$READY" = "1" ]; then
 	# fonts actually applied, phone-width overflow, and every blog post free of
 	# math errors, leaked LaTeX and console errors, and every project hero
 	# loading on the index and its detail page. Each test is one line here.
-	run_browser_tests "http://localhost:4322"
+	# DEPLOY_FIXTURE tells the deploy-status tests what the server renders;
+	# against a live site it is unset and they skip.
+	DEPLOY_FIXTURE="$DEPLOY_FIXTURE" DEPLOY_NOW="$DEPLOY_NOW" run_browser_tests "http://localhost:4322"
+
+	# -----------------------------------------------------------------------
+	section "Deploy status (fixture)"
+	# -----------------------------------------------------------------------
+	report_lines "deploy-status-check (fixture)" \
+		< <(node tests/deploy-status-check.mjs fixture "http://localhost:4322/" "$DEPLOY_FIXTURE" "$DEPLOY_NOW")
 else
 	fail "dev server did not respond on :4322 within 10s (see $DEV_LOG)"
 	SKIP_COUNT=$((SKIP_COUNT + 14))

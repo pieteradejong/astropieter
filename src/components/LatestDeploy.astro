@@ -1,0 +1,81 @@
+---
+// The production deployment a project's demo serves, as of the build.
+// DECISIONS.md #30. Renders nothing when the repo has no production deployments.
+import { formatDeployDate, type CiStatus } from '../utils/ci-status';
+
+interface Props {
+	status: CiStatus;
+	demoUrl?: string;
+}
+
+const { status, demoUrl } = Astro.props;
+const asOf = status.asOf.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+const live = demoUrl && /^https?:\/\//.test(demoUrl) ? demoUrl : undefined;
+---
+
+{status.deploy && (
+	<section class="latest-deploy" aria-labelledby="latest-deploy-h">
+		<h2 id="latest-deploy-h">Latest deploy</h2>
+		<p>
+			<span class="ld-state">{status.deploy}</span>
+			{status.deployedAt && (
+				<time datetime={status.deployedAt.toISOString()}>{formatDeployDate(status.deployedAt)}</time>
+			)}
+			{status.deploySha && (
+				<a class="ld-commit" href={`${status.repoUrl}/commit/${status.deploySha}`} target="_blank" rel="noopener noreferrer">
+					<code>{status.deploySha.slice(0, 7)}</code>
+				</a>
+			)}
+			{live && status.deploy === 'live' && (
+				<a class="ld-visit" href={live} target="_blank" rel="noopener noreferrer">Visit →</a>
+			)}
+		</p>
+		<p class="ld-asof">As of {asOf}</p>
+	</section>
+)}
+
+<style>
+	.latest-deploy {
+		margin-top: 1.5rem;
+		padding: 0.75rem 1rem;
+		border: var(--pub-rule-hair) solid var(--border);
+		border-left: 3px solid var(--pub-accent);
+		background: var(--card-bg);
+	}
+
+	.latest-deploy h2 {
+		margin: 0 0 0.25rem;
+		font-family: var(--pub-font-meta);
+		font-size: 0.8rem;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: var(--pub-track-label);
+		color: var(--secondary-text);
+	}
+
+	.latest-deploy p {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+		margin: 0;
+		color: var(--non-link-text);
+	}
+
+	.ld-state {
+		font-weight: 600;
+		text-transform: capitalize;
+	}
+
+	.latest-deploy a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+
+	.latest-deploy .ld-asof {
+		font-family: var(--pub-font-meta);
+		font-size: 0.8rem;
+		color: var(--secondary-text);
+	}
+</style>

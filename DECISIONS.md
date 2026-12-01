@@ -879,3 +879,61 @@ test-before-PR order.
 three new checks. NOT YET: the repo setting, a `workflow_dispatch` dry run on GitHub (which also
 shows whether `gh repo list` returns the owner's public repos with an Actions token), and one real
 run.
+
+## 30. The latest production deploy is the one the demo serves, shown on card, detail page and as "Recently deployed"
+**Date:** 2026-11-19
+**Context:** Pieter wants a deploy of any project to show on its padj page at once, with the
+latest deploy highlighted. #28 showed only "Deploy live", for the newest deployment whose
+environment is exactly `Production`, linked to `<repo>/deployments`. Three things were wrong with
+that:
+- The link 404s for repos without GitHub deployments. lychee flagged chokepoints-globe and cnc-web
+  (TODO 2026-11-17).
+- One repo feeding several Vercel projects names its environments `Production – <project>`. padj's
+  own repo has `Production – padj` and `Production – sovereign-data-centers`.
+- A build that Deployment Checks hold still gets a deployment. Whether Vercel then posts `success`
+  is not settled by the data: the one red-`tests` build with `success` (`05b7e25`, 2026-10-14)
+  predates #26.
+**Decision:**
+- **What "latest deploy" means.** `src/utils/ci-status.ts` reads the absolute `demoUrl` once at
+  build time for `<meta name="build-commit">`. It shows the newest production deployment of that
+  commit, falling back to the newest production deployment when the site doesn't say. Production
+  means `Production` or `Production – <project>`.
+- **Dates.** It records the commit and when it went live: the `success` status time.
+- **The card** reads "Deploy live · 19 Nov 2026". The label links to the `demoUrl`, else the
+  commit. It never links to `/deployments`, nor to the deployment's own `*-pieteradejongs-projects`
+  URL, which Standard Protection puts behind the Vercel login.
+- **The detail page** gets a "Latest deploy" block (`LatestDeploy.astro`): state, date, short SHA
+  linked to the commit, Visit, and "as of" the build.
+- **"Recently deployed"** (`RecentDeployBadge.astro`, a `Tag`) marks a live deploy within 14 days of
+  the build, on the card and the detail page. The sort stays by `order`.
+- **Tests.**
+  - `CI_STATUS_FIXTURE` and `CI_STATUS_NOW` make the rendering deterministic.
+  - `test.sh` runs the dev server on `tests/fixtures/ci-status.json` (invented states) with the
+    clock pinned.
+  - The checks are unit tests (`tests/unit/ci-status.node.ts`, `node --test`), the real build's
+    link targets and card/detail agreement (`tests/deploy-status-check.mjs dist`), exact fixture
+    rendering (`… fixture`), and four Playwright tests (320/1000px, light and dark).
+- **Freshness.** A rebuild of padj after a satellite deploys picks it up. The trigger is dotfiles'
+  `deploy-project` (D81), which ends with `vercel redeploy` of padj through the CLI login and waits
+  for the project page to show the new commit.
+**Rejected:**
+- Linking Deploy to `environment_url`: it is the protected per-deployment URL.
+- Showing the newest `success` deployment unconditionally: it may be a held build, not what
+  visitors get.
+- Sorting recently deployed projects first: it overrides `order`, which Pieter sets by hand.
+- A relative date ("3 days ago") on a static page: it is wrong the day after the build.
+**Verified:**
+- `node --experimental-strip-types --test tests/unit/ci-status.node.ts` → 8 pass on Node 26.7
+  and on 22.16, the CI major.
+- `npm run build` online → "Deploy live · 28 Oct 2026" (cnc-web) and "Deploy live · 14 Nov 2026"
+  (chokepoints-globe), linked to their demos. chokepoints' block shows `6e2f99f`, the SHA its site
+  serves. It is the one "Recently deployed" marker. No `/deployments` href remains in `dist/`.
+- `./test.sh` → 313 passed, 0 failed, 14 warnings (unchanged).
+- Mutation: `RECENT_DAYS = 100` → `./test.sh --offline` 7 failed, exit 1. One unit test, four
+  browser tests and two fixture checks failed. Restored.
+- The first wiring piped the checker into `report_lines`, which ran in a subshell and dropped its
+  failures (3 `✗` lines, "0 failed"). It now uses process substitution.
+- mobile-vetting on `/projects/`, `/projects/cnc-web/`, `/projects/chokepoints-globe/` → exit 0,
+  0 FAIL, 7 WARN (`tap-target-small`; the CI-row links are 24px, WCAG 2.5.8 AA, as in #28).
+- NOT YET: the `link-report` workflow green on `main` after merge, and a real `deploy-project`
+  run refreshing padj. It is stub-tested in dotfiles (D81); the real run is a dotfiles TODO item.
