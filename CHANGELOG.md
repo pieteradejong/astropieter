@@ -21,6 +21,7 @@ live.
 - The page scrolls as the document again, not inside `<body>`: `html, body` drop `height: 100%` and use `overflow-x: clip` instead of `hidden`. On iOS Safari the bars now collapse and tap-to-top works (mobile-vetting `body-scroller`, TODO 2026-11-16).
 
 ### Security
+- `astro` 7.4.12 → 7.4.14 (exact pin), the latest stable patch release; `./test.sh` 313 passed, 0 failed (2026-12-01).
 - `astro` 7.3.5 → 7.4.12 (exact pin) for GHSA-mh32-jxcr-mh9f (XSS via attribute injection in dynamic tag names, moderate, affects ≤ 7.4.6), which failed `test.sh`'s `npm audit --audit-level=moderate`. The math pipeline is unchanged: the KaTeX browser fixtures pass on 7.4.12 (2026-11-14).
 
 ## 2026-10-30 — CI/CD status on project cards
