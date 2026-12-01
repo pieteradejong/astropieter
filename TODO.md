@@ -3,6 +3,9 @@
 Older open items for this site live in `~/dev/TODO.md` § astropieter. Items from 2026-10-23 on are
 kept here.
 
+- [ ] 2026-12-01 — **`@astrojs/*` integrations behind latest**: markdown-remark 7.3.1 → 7.3.10, mdx
+      8.0.2 → 8.1.6, rss 4.0.19 → 4.0.20, sitemap 3.7.4 → 3.7.7 (npm, 2026-12-01). Bump with exact
+      pins, run `./test.sh`, then check the KaTeX fixtures. Astro itself is on 7.4.14 (`e93ea27`).
 - [ ] 2026-11-19 — **Check `link-report` green after merging `feat/latest-deploy`**: the Deploy label
       no longer links to `/deployments` (DECISIONS #30); re-run `gh workflow run link-report.yml` on
       `main` and confirm the two 404s are gone, then tick the item below.

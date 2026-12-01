@@ -2,6 +2,17 @@
 
 Newest first. Earlier sessions are recorded in `CHANGELOG.md` and `DECISIONS.md` only.
 
+## 2026-12-01 — Commit, push, Astro 7.4.14 (branch `feat/latest-deploy`)
+
+- Committed the Latest deploy work (`3beb1e8`) and upgraded `astro` 7.4.12 → 7.4.14, the npm
+  `latest` (`e93ea27`). `./test.sh` passed on both: 313 passed, 0 failed, 14 warnings.
+- Pushed `feat/latest-deploy` to origin. Not `main`, so there is no production deploy. Before the
+  push: `github-security-sweep.sh --check` exit 0. The 2026-11-30 audit lists 3 FAILs for this
+  repo, all from before this push: gitleaks finds keys only in the gitignored `.env` files, a tracked
+  image is over 5 MB, and old commits carry a non-noreply committer email.
+- Open: `@astrojs/*` integration bumps (TODO 2026-12-01). The merge to `main` and the link-report
+  check are still open (TODO 2026-11-19).
+
 ## 2026-11-19 — Latest deploy on project pages (branch `feat/latest-deploy`)
 
 - Plan: one command from a local project to GitHub, Vercel and padj (`deploy-project`, dotfiles),
