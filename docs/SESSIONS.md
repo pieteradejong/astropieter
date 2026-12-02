@@ -10,6 +10,11 @@ Newest first. Earlier sessions are recorded in `CHANGELOG.md` and `DECISIONS.md`
   push: `github-security-sweep.sh --check` exit 0. The 2026-11-30 audit lists 3 FAILs for this
   repo, all from before this push: gitleaks finds keys only in the gitignored `.env` files, a tracked
   image is over 5 MB, and old commits carry a non-noreply committer email.
+- Fast-forwarded `main` to `2c3d190` and pushed: a production deploy. `tests` went red in CI
+  because a new `fast-xml-parser` advisory (moderate) failed `npm audit`. Production was promoted
+  anyway, because the branch-first push left a skipped `tests` check that Vercel's Deployment
+  Checks counted as passing (TODO 2026-12-01). `live` against production: 68 passed, 1 failed (the
+  known Web3Forms key). Fix: `@astrojs/rss` 4.0.20, pushed straight to `main`.
 - Open: `@astrojs/*` integration bumps (TODO 2026-12-01). The merge to `main` and the link-report
   check are still open (TODO 2026-11-19).
 

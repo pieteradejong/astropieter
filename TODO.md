@@ -3,8 +3,15 @@
 Older open items for this site live in `~/dev/TODO.md` § astropieter. Items from 2026-10-23 on are
 kept here.
 
+- [ ] 2026-12-01 — **Deployment Checks let a red `tests` through** (DECISIONS #26): `2c3d190` went
+      to Production at 02:19:57Z while `tests` failed at 02:21:30Z (run 46794176791). The commit had
+      been pushed on `feat/latest-deploy` first; its preview's `deployment_status` run left a
+      *skipped* `tests` check on the same SHA (19:38Z), and Vercel reused that build and counted the
+      skip as passing. Fix in `ci.yml`: don't create a `tests` check on `deployment_status` events
+      (split the jobs into separate workflows or rename them), or always merge to `main` with a new
+      merge commit. Then verify on a branch-first push that production waits for `tests`.
 - [ ] 2026-12-01 — **`@astrojs/*` integrations behind latest**: markdown-remark 7.3.1 → 7.3.10, mdx
-      8.0.2 → 8.1.6, rss 4.0.19 → 4.0.20, sitemap 3.7.4 → 3.7.7 (npm, 2026-12-01). Bump with exact
+      8.0.2 → 8.1.6, sitemap 3.7.4 → 3.7.7 (npm, 2026-12-01). rss is done (4.0.20, see CHANGELOG). Bump with exact
       pins, run `./test.sh`, then check the KaTeX fixtures. Astro itself is on 7.4.14 (`e93ea27`).
 - [ ] 2026-11-19 — **Check `link-report` green after merging `feat/latest-deploy`**: the Deploy label
       no longer links to `/deployments` (DECISIONS #30); re-run `gh workflow run link-report.yml` on
