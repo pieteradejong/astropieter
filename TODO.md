@@ -3,6 +3,8 @@
 Older open items for this site live in `~/dev/TODO.md` § astropieter. Items from 2026-10-23 on are
 kept here.
 
+- [ ] 2026-12-11 — **Merge `deps/astro-7.5` to `main`** (DECISIONS #31): open a PR so `site / tests`
+      runs (it only runs on PRs and `main`), then merge. Merging deploys production.
 - [x] 2026-12-11 — **`test.sh` red on `npm audit`: new css-what advisories (moderate)**,
       GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff. Chain: astro 7.4.14 → svgo
       4.1.0 → css-select 6.0.0 → css-what 7.0.0; fixed in css-what 8.1.0. astro 7.5.1 still wants

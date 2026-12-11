@@ -2,6 +2,17 @@
 
 Newest first. Earlier sessions are recorded in `CHANGELOG.md` and `DECISIONS.md` only.
 
+## 2026-12-11 — Astro 7.5.1, css-what override, draft post scaffold (branches `deps/astro-7.5`, `post-scaffold`)
+
+- `deps/astro-7.5` (`bf82f89`): astro 7.4.14 → 7.5.1 and the three `@astrojs/*` integrations to
+  latest. New css-what advisories (moderate) had turned `test.sh` red, and no upstream release
+  fixes them, so `overrides` pin css-select 7.0.0 and css-what 8.1.0 (DECISIONS #31). `./test.sh`:
+  314 passed, 0 failed. svgo was checked directly on the override.
+- `post-scaffold` (`c175e5e`, built on the deps branch): `src/content/blog/health-post.md`,
+  frontmatter only, `draft: true`, neutral title because the repo is public. The text is Pieter's.
+- CI: `security` is green on both branches. `site / tests` runs only on push to `main` or on a PR, so
+  it has not run on these branches. Open: TODO 2026-12-11 (merge).
+
 ## 2026-12-01 — Commit, push, Astro 7.4.14 (branch `feat/latest-deploy`)
 
 - Committed the Latest deploy work (`3beb1e8`) and upgraded `astro` 7.4.12 → 7.4.14, the npm
