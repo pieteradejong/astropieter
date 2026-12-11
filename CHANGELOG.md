@@ -14,6 +14,7 @@ live.
 - Project page "Chokepoints", synced from `chokepoints-globe` (`portfolio.md`, `public: true`), with its live demo at https://chokepoints-globe.vercel.app (2026-11-14).
 
 ### Changed
+- `test.sh` runs on the verbose runner (dotfiles D111): preamble, [n/N] steps, last output lines, state emoji; `-v` streams (default under CI), `-q`, `--list`, `<step>`, `NO_EMOJI=1`.
 - The card's Deploy label links to the live demo (or the deployed commit), no longer to `<repo>/deployments`, which 404s for repos without GitHub deployments. Fixes the `link-report` failure on `/projects/` (TODO 2026-11-17).
 - Live Emoji Reactions links to `pieteradejong/crowd-pulse`, the renamed `go-service` repo (2026-11-10); the page slug is unchanged.
 

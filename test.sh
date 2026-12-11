@@ -8,55 +8,265 @@
 # palettes, project-entry content quality, accessibility, metadata/SEO,
 # payload weight, repository hygiene, and outbound link integrity.
 #
-# Three verdicts. A FAIL is broken and exits non-zero. A WARN is a real gap
-# that is known and accepted for now — it is reported every run and never
-# fails the build, so the suite does not cry wolf. A SKIP could not be
-# determined (usually no network).
+# Three verdicts. A FAIL is broken and fails its step, so the run exits non-zero.
+# A WARN is a real gap that is known and accepted for now — it is reported every
+# run (listed again before the step table) and never fails the build, so the suite
+# does not cry wolf. A SKIP could not be determined (usually no network).
+# Each original section is one step; the steps after "build" read dist/ as built.
 #
-# Usage: ./test.sh [--offline] [--live <url>] [--bless-prose]
-#   --offline      skip the checks that need the network
-#   --live <url>   check only the deployed site at <url> (routes, canonical
-#                  host, analytics, browser rendering of every post)
-#   --bless-prose  build, then rewrite tests/prose.sha256 from it — only on
-#                  Pieter's word for that change (DECISIONS #25)
-
+#   ./test.sh                every step
+#   ./test.sh -v|--verbose   stream each step's full output as it runs (the default under CI)
+#   ./test.sh -q|--quiet     a passing step shows only its last line of output
+#   ./test.sh --offline      skip the checks that need the network (CI runs this)
+#   ./test.sh --live <url>   check only the deployed site at <url> (routes, canonical
+#                            host, analytics, browser rendering of every post)
+#   ./test.sh --bless-prose  build, then rewrite tests/prose.sha256 from it — only on
+#                            Pieter's word for that change (DECISIONS #25)
+#   ./test.sh --list         print each step and what it proves; run nothing
+#   ./test.sh <step>         run one step by name
+#   ./test.sh -h|--help      this text
+#
+# A run prints a preamble (project, branch @ commit, mode, tool versions, log dir, the plan), then
+# for each step "[n/N] ▶ name  what it proves", the command, a heartbeat every HEARTBEAT seconds
+# (default 10, 0 turns it off) and a result line with the time and the step's last lines of
+# output. A failure shows its last 40 lines, the full log and the command that reruns it. Every
+# step runs even after an earlier failure; a table of all of them and the counts end the run.
+# The runner is ~/dev/skills/test-sh/references/verbose-test.sh (dotfiles D111).
+# Colour on a terminal or under CI; NO_COLOR=1 turns it off, FORCE_COLOR=1 on.
+# Emoji are on; NO_EMOJI=1 turns them off. They sit beside ✓ ✗ ▷ ▶, never instead of them.
+#
+# bash 3.2 compatible.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
-case "${1:-}" in -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 
-GREEN='\033[0;32m'
-RED='\033[0;31m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
+PROJECT="astropieter"   # the name in the preamble
+TOOLS="bash git node npm python3 curl"   # the tools whose versions the preamble prints
 
-PASS_COUNT=0
-FAIL_COUNT=0
-WARN_COUNT=0
-SKIP_COUNT=0
-
-OFFLINE=0
-LIVE_URL=""
-BLESS_PROSE=0
-USAGE="usage: ./test.sh [--offline] [--live <url>] [--bless-prose]"
+OFFLINE=0; LIVE_URL=""; BLESS_PROSE=0; LIST=0; ONLY=""; VERBOSE="${VERBOSE:-}"; TAIL=3; ARGS="$*"
+USAGE="usage: ./test.sh [--offline] [--live <url>] [--bless-prose] [-v|-q] [--list] [<step>]"
 while [ $# -gt 0 ]; do
-	case "$1" in
-		--offline) OFFLINE=1 ;;
-		--bless-prose) BLESS_PROSE=1 ;;
-		--live)
-			[ $# -ge 2 ] || { echo "--live needs a URL ($USAGE)"; exit 2; }
-			LIVE_URL="${2%/}"; shift ;;
-		*) echo "unknown option: $1 ($USAGE)"; exit 2 ;;
-	esac
-	shift
+    case "$1" in
+        --offline) OFFLINE=1 ;;
+        --bless-prose) BLESS_PROSE=1 ;;
+        --live)
+            [ $# -ge 2 ] || { echo "--live needs a URL ($USAGE)"; exit 2; }
+            LIVE_URL="${2%/}"; shift ;;
+        --list) LIST=1 ;;
+        -v|--verbose) VERBOSE=1 ;;
+        -q|--quiet) VERBOSE=0; TAIL=1 ;;
+        -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+        -*) echo "unknown option: $1 ($USAGE)"; exit 2 ;;
+        *) ONLY="$1" ;;
+    esac
+    shift
 done
 # Offline, the /projects CI/CD row shows 'unknown' instead of asking GitHub (DECISIONS #28).
 [ "$OFFLINE" -eq 1 ] && export CI_STATUS=off
+# A CI log is read after the run, by someone who was not watching: stream everything there.
+if [ -z "$VERBOSE" ]; then
+    if [ "${CI:-}" = true ] || [ "${GITHUB_ACTIONS:-}" = true ]; then VERBOSE=1; else VERBOSE=0; fi
+fi
 
+# Colour, decided once: off for NO_COLOR, on for FORCE_COLOR or GitHub Actions, else a terminal.
+if [ -n "${NO_COLOR:-}" ]; then COLOR=0
+elif [ "${FORCE_COLOR:-0}" != 0 ] || [ "${GITHUB_ACTIONS:-}" = true ]; then COLOR=1
+elif [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then COLOR=1
+else COLOR=0; fi
+if [ "$COLOR" -eq 1 ]; then
+    BOLD=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'; BLUE=$'\033[34m'; CYAN=$'\033[36m'; RESET=$'\033[0m'
+else
+    BOLD=''; DIM=''; RED=''; GREEN=''; YELLOW=''; BLUE=''; CYAN=''; RESET=''
+fi
+# Emoji, decided once: state only (claude/CLAUDE.md § Progress), next to the symbol, never alone.
+if [ -n "${NO_EMOJI:-}" ]; then
+    E_SUITE=''; E_RUN=''; E_WAIT=''; E_PASS=''; E_FAIL=''; E_SKIP=''; E_GREEN=''; E_RED=''; E_YELLOW=''
+else
+    E_SUITE='🧪 '; E_RUN='🔵 '; E_WAIT='⏳ '; E_PASS='✅ '; E_FAIL='❌ '; E_SKIP='⚠️  '
+    E_GREEN='🟢 '; E_RED='🔴 '; E_YELLOW='🟡 '
+fi
+HEARTBEAT="${HEARTBEAT:-10}"
+case "$HEARTBEAT" in ''|*[!0-9]*) HEARTBEAT=10 ;; esac
+
+# Parallel indexed arrays (bash 3.2 has no associative arrays).
+NAMES=(); RESULTS=(); SECONDS_TAKEN=()
+record() { NAMES+=("$1"); RESULTS+=("$2"); SECONDS_TAKEN+=("$3"); }
+
+# What each step proves, in one line: shown as the step starts and by --list.
+step_what() {
+    case "$1" in
+        env)      echo "Node.js meets Astro's >=22.12 and node_modules is installed" ;;
+        deps)     echo "npm audit, exact pins, installed = declared, npm ls, every dep imported, the math pipeline and Astro 7 config rules" ;;
+        build)    echo "npm run build succeeds with no [ERROR], deprecation or missing-route-handler lines" ;;
+        pages)    echo "every expected page is generated, the build-commit stamp is HEAD, and no draft is built" ;;
+        rss)      echo "rss.xml is well-formed, has no drafts and no 'undefined' values" ;;
+        katex)    echo "published math renders KaTeX and the bundled stylesheet matches the renderer's katex" ;;
+        theme)    echo "the built CSS stays on the terracotta palette and the three --pub-font-* roles; dark palette ships" ;;
+        contrast) echo "both palettes meet WCAG AA (the bright accent is held to 3:1 non-text)" ;;
+        projects) echo "every project entry carries evidence: no generated filler, real links, an AI-authorship note" ;;
+        bio)      echo "the settled biography facts agree on every page (career start, no stale year counts)" ;;
+        prose)    echo "Pieter's prose matches the signed-off hashes in tests/prose.sha256" ;;
+        privacy)  echo "the contact form has its honeypot, posts only to Web3Forms, and visitors are told what happens" ;;
+        a11y)     echo "every <img> has alt, <html> has lang, and every contact field has a label" ;;
+        links)    echo "every same-site href/src resolves in dist/ and every #fragment names an id" ;;
+        seo)      echo "site: is declared, canonical URLs point at it, and pages carry their metadata" ;;
+        weight)   echo "no shipped file over 1 MB, the total build size, and no starter placeholder images" ;;
+        hygiene)  echo ".vercel/ is ignored, no .env is tracked, no SiteGround host, no source in ignored dirs" ;;
+        pipeline) echo "ci.yml and the sync workflow keep what the first CI runs taught (DECISIONS #11-#14, #29)" ;;
+        deploy)   echo "the ci-status logic under node --test and the deploy status in the real build (DECISIONS #30)" ;;
+        sync)     echo "scripts/sync-projects.sh against fixtures in a scratch tree: dry-run, writes, refusals" ;;
+        outbound) echo "every project and page outbound link answers (needs the network)" ;;
+        dev)      echo "the dev server detaches, serves every route and drafts, then the browser suites and deploy fixture pass" ;;
+        live)     echo "the deployed site: routes, canonical host, build commit, contact form, analytics, prose, browser suites" ;;
+        *)     echo "(no description: add one to step_what)" ;;
+    esac
+}
+
+# suite() runs twice: PHASE=plan counts the steps for [n/N] and the preamble, then PHASE=run runs
+# them (or PHASE=list prints them). wanted <name> <skip reason or "">: true when the step runs now.
+PHASE=plan; TOTAL=0; STEP_N=0; PLANNED=""; PLAN_SKIPS=0
+wanted() {
+    [ -z "$ONLY" ] || [ "$ONLY" = "$1" ] || return 1
+    case "$PHASE" in
+        plan) TOTAL=$((TOTAL + 1)); PLANNED="$PLANNED $1"
+              [ -z "$2" ] || PLAN_SKIPS=$((PLAN_SKIPS + 1)); return 1 ;;
+        list) printf '%s%-10s%s %s%s\n' "$BOLD" "$1" "$RESET" "$(step_what "$1")" \
+                  "${2:+  ${YELLOW}(skipped: $2)${RESET}}"; return 1 ;;
+    esac
+    STEP_N=$((STEP_N + 1))
+}
+
+info() { printf '   %s%-7s%s %s\n' "$DIM" "$1" "$RESET" "$2"; }
+
+tool_version() {
+    [ "$1" = bash ] && { echo "$BASH_VERSION"; return; }
+    command -v "$1" > /dev/null 2>&1 || { echo "not installed"; return; }
+    "$1" --version 2>&1 | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
+}
+
+# What is about to be tested, and where: enough to tell two runs' logs apart.
+preamble() {
+    local here t tools="" branch sha dirty
+    here="$(pwd -P)"
+    # shellcheck disable=SC2088 # a literal ~ for display, not a path to expand
+    case "$here" in "$HOME"/*) here="~/${here#"$HOME"/}" ;; esac
+    printf '%s%s%s%s  test suite\n' "$BOLD" "$E_SUITE" "$PROJECT" "$RESET"
+    if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+        branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+        sha="$(git rev-parse --short HEAD 2>/dev/null || echo 'no commits')"
+        dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+        info repo "$here  ($branch @ $sha, $dirty uncommitted)"
+    else
+        info repo "$here  (not a git repo)"
+    fi
+    if [ "$VERBOSE" -eq 1 ]; then info mode "${ARGS:-default} · verbose: streaming every step"
+    else info mode "${ARGS:-default} · pass -v to stream every step's output"; fi
+    for t in $TOOLS; do tools="$tools${tools:+ · }$t $(tool_version "$t")"; done
+    info tools "$tools"
+    info logs "$LOG_DIR"
+    if [ "$PLAN_SKIPS" -gt 0 ]; then info plan "$TOTAL step(s):$PLANNED  ($PLAN_SKIPS to be skipped)"
+    else info plan "$TOTAL step(s):$PLANNED"; fi
+}
+
+# run_step <name> <command...>: announces the step, runs it with its output in a log (streamed with
+# -v), keeps a heartbeat while it is quiet, and reports the result. Never aborts the script.
+run_step() {
+    local name="$1"; shift
+    wanted "$name" "" || return 0
+    local log="$LOG_DIR/$name.log" start rc took last size prev=-1 a cmd=""
+    printf '\n%s%s[%s/%s] ▶ %s%s  %s\n' "$BOLD$CYAN" "$E_RUN" "$STEP_N" "$TOTAL" "$name" "$RESET" "$(step_what "$name")"
+    if [ "$(type -t "$1")" = function ]; then
+        printf '  %sƒ %s  (a function in test.sh)%s\n' "$DIM" "$1" "$RESET"
+    else
+        for a in "$@"; do case "$a" in *[[:space:]]*) cmd="$cmd '$a'" ;; *) cmd="$cmd $a" ;; esac; done
+        printf '  %s$%s%s\n' "$DIM" "$cmd" "$RESET"
+    fi
+    start=$SECONDS
+    : > "$log"
+    if [ "$VERBOSE" -eq 1 ]; then
+        ( ( "$@" ) 2>&1 | tee "$log" | sed "s/^/    ${DIM}│${RESET} /"; exit "${PIPESTATUS[0]}" ) &
+    else
+        ( "$@" ) > "$log" 2>&1 &
+    fi
+    local pid=$! next=$((SECONDS + HEARTBEAT))
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 0.2
+        if [ "$HEARTBEAT" -gt 0 ] && [ "$SECONDS" -ge "$next" ] && kill -0 "$pid" 2>/dev/null; then
+            size="$(wc -c < "$log" | tr -d ' ')"
+            # Streamed lines are progress already; the heartbeat speaks when the step is quiet.
+            if [ "$VERBOSE" -eq 0 ] || [ "$size" = "$prev" ]; then
+                last="$(awk 'NF { l = $0 } END { print l }' "$log" | cut -c1-80)"
+                printf '  %s%s… [%s/%s] still running %s (%ss)%s%s\n' "$BLUE" "$E_WAIT" "$STEP_N" "$TOTAL" \
+                    "$name" "$((SECONDS - start))" "$RESET" "${last:+  ${DIM}· ${last}${RESET}}"
+            fi
+            prev="$size"; next=$((SECONDS + HEARTBEAT))
+        fi
+    done
+    wait "$pid"; rc=$?
+    took=$((SECONDS - start))
+    if [ "$rc" -eq 0 ]; then
+        record "$name" PASS "$took"
+        printf '  %s%s✓ pass%s  %s%s in %ss%s\n' "$GREEN" "$E_PASS" "$RESET" "$DIM" "$name" "$took" "$RESET"
+        # Not streamed: the step's last lines of output, which is what it concluded.
+        if [ "$VERBOSE" -eq 0 ]; then
+            if [ -s "$log" ]; then
+                awk 'NF' "$log" | tail -n "$TAIL" | cut -c1-120 | sed "s/^/    ${DIM}│ /; s/\$/${RESET}/"
+            else
+                printf '    %s│ (no output)%s\n' "$DIM" "$RESET"
+            fi
+        fi
+    else
+        record "$name" FAIL "$took"
+        KEEP_LOGS=1
+        printf '  %s%s✗ FAIL%s  %s exited %s after %ss; last 40 lines:\n' "$BOLD$RED" "$E_FAIL" "$RESET" "$name" "$rc" "$took"
+        tail -n 40 "$log" | sed "s/^/    ${RED}│${RESET} /"
+        printf '    %sfull log: %s\n    rerun:    ./test.sh %s%s\n' "$DIM" "$log" "$name" "$RESET"
+    fi
+}
+
+# skip_step <name> <reason>: the reason names the flag or the tool that would enable the step.
+skip_step() {
+    wanted "$1" "$2" || return 0
+    printf '\n%s%s[%s/%s] ▷ %s%s  %s\n  %sskipped: %s%s\n' "$YELLOW" "$E_SKIP" "$STEP_N" "$TOTAL" "$1" "$RESET" \
+        "$(step_what "$1")" "$DIM" "$2" "$RESET"
+    record "$1" "SKIP: $2" 0
+}
+
+summary() {
+    local i=0 failed=0 skipped=0 color mark total reruns=""
+    printf '\n%s%-10s %-6s %s%s\n' "$BOLD" STEP TIME RESULT "$RESET"
+    while [ "$i" -lt "${#NAMES[@]}" ]; do
+        case "${RESULTS[$i]}" in
+            PASS) color="$GREEN"; mark="$E_GREEN" ;;
+            FAIL) color="$RED"; mark="$E_RED"; failed=$((failed + 1)); reruns="$reruns ./test.sh ${NAMES[$i]};" ;;
+            *)    color="$YELLOW"; mark="$E_YELLOW"; skipped=$((skipped + 1)) ;;
+        esac
+        printf '%-10s %-6s %s%s%s%s\n' "${NAMES[$i]}" "${SECONDS_TAKEN[$i]}s" "$color" "$mark" "${RESULTS[$i]}" "$RESET"
+        i=$((i + 1))
+    done
+    total=$((SECONDS - T0))
+    if [ "$failed" -gt 0 ]; then
+        printf '\n%s%s✗ %s of %s step(s) failed%s in %ss (%s passed, %s skipped). Logs kept in %s\n' \
+            "$BOLD$RED" "$E_RED" "$failed" "${#NAMES[@]}" "$RESET" "$total" \
+            "$((${#NAMES[@]} - failed - skipped))" "$skipped" "$LOG_DIR"
+        printf '  %srerun:%s%s\n' "$DIM" "${reruns%;}" "$RESET"
+        return 1
+    fi
+    if [ "$skipped" -gt 0 ]; then mark="$E_YELLOW"; else mark="$E_GREEN"; fi
+    printf '\n%s%s✓ All checks passed%s  %s%s step(s), %s skipped, in %ss%s\n' \
+        "$BOLD$GREEN" "$mark" "$RESET" "$DIM" "${#NAMES[@]}" "$skipped" "$total" "$RESET"
+}
+
+# --- step bodies ----------------------------------------------------------------------------------
+# The original sections, one function each. pass/fail/warn/skip count checks inside a step; a step
+# fails when any of its checks fails. Steps after "build" read dist/ as the build step left it.
+
+NC="$RESET"
+PASS_COUNT=0; FAIL_COUNT=0; WARN_COUNT=0; SKIP_COUNT=0
 pass() { echo -e "  ${GREEN}✓${NC} $1"; PASS_COUNT=$((PASS_COUNT + 1)); }
 fail() { echo -e "  ${RED}✗${NC} $1"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
-warn() { echo -e "  ${YELLOW}!${NC} $1"; WARN_COUNT=$((WARN_COUNT + 1)); }
-skip() { echo -e "  ${YELLOW}-${NC} $1 (skipped)"; SKIP_COUNT=$((SKIP_COUNT + 1)); }
+warn() { echo -e "  ${YELLOW}!${NC} $1"; WARN_COUNT=$((WARN_COUNT + 1)); echo "! $1" >> "$LOG_DIR/notes"; }
+skip() { echo -e "  ${YELLOW}-${NC} $1 (skipped)"; SKIP_COUNT=$((SKIP_COUNT + 1)); echo "- $1 (skipped)" >> "$LOG_DIR/notes"; }
 section() { echo -e "\n${BLUE}== $1 ==${NC}"; }
 
 cleanup() {
@@ -64,16 +274,25 @@ cleanup() {
 	# so it must be torn down via `astro dev stop`, not by killing a wrapper PID.
 	npx astro dev stop >/dev/null 2>&1
 }
-trap cleanup EXIT
 
-summary() {
-	section "Summary"
-	echo -e "${GREEN}${PASS_COUNT} passed${NC}, ${RED}${FAIL_COUNT} failed${NC}, ${YELLOW}${WARN_COUNT} warnings${NC}, ${YELLOW}${SKIP_COUNT} skipped${NC}"
-	if [ "$WARN_COUNT" -gt 0 ]; then
-		echo -e "${YELLOW}Warnings are known gaps, not breakage — they do not fail the run.${NC}"
+# verdict: the step's own counts, then its result. WARN never fails a step; FAIL does.
+verdict() {
+	echo "$PASS_COUNT passed, $FAIL_COUNT failed, $WARN_COUNT warnings, $SKIP_COUNT skipped"
+	echo "$PASS_COUNT $FAIL_COUNT $WARN_COUNT $SKIP_COUNT" >> "$LOG_DIR/counts"
+	[ "$FAIL_COUNT" -eq 0 ]
+}
+
+# notes: every WARN and SKIP line of the run, and the check counts, before the step table.
+notes() {
+	local p=0 f=0 w=0 s=0 a b c d
+	if [ -s "$LOG_DIR/counts" ]; then
+		while read -r a b c d; do p=$((p + a)); f=$((f + b)); w=$((w + c)); s=$((s + d)); done < "$LOG_DIR/counts"
 	fi
-	[ "$FAIL_COUNT" -gt 0 ] && exit 1
-	exit 0
+	if [ -s "$LOG_DIR/notes" ]; then
+		printf '\n%s%s⚠ Warnings and skipped checks%s  known gaps, not breakage: they do not fail the run\n' "$YELLOW" "$E_SKIP" "$RESET"
+		sed 's/^/  /' "$LOG_DIR/notes"
+	fi
+	printf '\n%s checks: %s passed, %s failed, %s warnings, %s skipped\n' "$PROJECT" "$p" "$f" "$w" "$s"
 }
 
 # Main routes, checked on the dev server and on the live site.
@@ -146,7 +365,7 @@ run_browser_tests() {
 			PASS) pass "$msg" ;;
 			FAIL) fail "$msg" ;;
 			ERR)
-				if echo "$msg" | grep -qiE "executable doesn't exist|distribution .* is not found|playwright install"; then
+				if echo "$msg" | grep -iE "executable doesn't exist|distribution .* is not found|playwright install" >/dev/null; then
 					skip "browser tests: no Chrome found (set CHROME_PATH, or run npx playwright install chromium)"
 				else
 					fail "browser tests could not run: $msg"
@@ -235,25 +454,7 @@ check_prose() {
 	done
 }
 
-# ---------------------------------------------------------------------------
-# --bless-prose: rebuild and sign off on the current prose, then stop.
-# ---------------------------------------------------------------------------
-if [ "$BLESS_PROSE" = "1" ]; then
-	npm run build > /dev/null 2>&1 || { echo "build failed; nothing signed off"; exit 1; }
-	{
-		echo "# Signed-off prose: route, sha256 of the block's visible text, a snippet."
-		echo "# Regenerate only on Pieter's word: ./test.sh --bless-prose (DECISIONS #25)."
-		prose_lines dist
-	} > "$PROSE_MANIFEST"
-	echo "Wrote $PROSE_MANIFEST ($(grep -vc '^#' "$PROSE_MANIFEST") blocks). Changes since the last commit:"
-	git --no-pager diff -U0 -- "$PROSE_MANIFEST" | grep -E '^[+-][^+-]' | cut -f1,3 || echo "  (none, or the file is new)"
-	exit 0
-fi
-
-# ---------------------------------------------------------------------------
-# --live: check what the host is actually serving, then stop.
-# ---------------------------------------------------------------------------
-if [ -n "$LIVE_URL" ]; then
+sec_live() {
 	section "Live site: $LIVE_URL"
 	check_routes "$LIVE_URL"
 
@@ -263,7 +464,7 @@ if [ -n "$LIVE_URL" ]; then
 	CANON=$(curl -s --max-time 15 "$LIVE_URL/" | grep -oE '<link rel="canonical" href="[^"]+"' | sed -E 's/.*href="([^"]+)"/\1/')
 	if [ -z "$CANON" ]; then
 		fail "no canonical link on $LIVE_URL/"
-	elif echo "$CANON" | grep -q "://$LIVE_HOST/"; then
+	elif echo "$CANON" | grep "://$LIVE_HOST/" >/dev/null; then
 		pass "canonical URL uses the live host ($CANON)"
 	else
 		fail "canonical URL is $CANON, not on $LIVE_HOST — update site in astro.config.mjs"
@@ -291,13 +492,13 @@ if [ -n "$LIVE_URL" ]; then
 	fi
 
 	for u in press software; do
-		if curl -s --max-time 15 "$LIVE_URL/$u/" | grep -q 'url=/about/'; then
+		if curl -s --max-time 15 "$LIVE_URL/$u/" | grep 'url=/about/' >/dev/null; then
 			pass "/$u/ redirects to /about/"
 		else
 			fail "/$u/ does not redirect to /about/ on $LIVE_URL"
 		fi
 	done
-	if curl -s --max-time 15 "$LIVE_URL/contact/" | grep -q 'name="botcheck"'; then
+	if curl -s --max-time 15 "$LIVE_URL/contact/" | grep 'name="botcheck"' >/dev/null; then
 		pass "live contact form carries the botcheck honeypot"
 	else
 		fail "live contact form has no botcheck honeypot"
@@ -306,7 +507,7 @@ if [ -n "$LIVE_URL" ]; then
 	# The Web3Forms key is baked in at build time. Without it the page still
 	# renders and looks fine, but no message can be sent (DECISIONS #19).
 	KEY_INPUT=$(curl -s --max-time 15 "$LIVE_URL/contact/" | grep -o '<input[^>]*name="access_key"[^>]*>')
-	if echo "$KEY_INPUT" | grep -qE 'value="[^"]+"'; then
+	if echo "$KEY_INPUT" | grep -E 'value="[^"]+"' >/dev/null; then
 		pass "contact form carries a Web3Forms access key"
 	else
 		fail "contact form has no Web3Forms access key — set PUBLIC_WEB3FORMS_KEY on the Vercel project (Production) and redeploy"
@@ -331,9 +532,9 @@ if [ -n "$LIVE_URL" ]; then
 		VA_SINCE=$(node -p "new Date(Date.now() - 30*864e5).toISOString().slice(0,10)")
 		VA_UNTIL=$(node -p "new Date(Date.now() + 864e5).toISOString().slice(0,10)")
 		VA=$(vercel api "/v1/query/web-analytics/visits/count?projectId=$PROJECT_ID&teamId=$TEAM_ID&since=${VA_SINCE}T00:00:00Z&until=${VA_UNTIL}T00:00:00Z" 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
-		if echo "$VA" | grep -qi "not enabled"; then
+		if echo "$VA" | grep -i "not enabled" >/dev/null; then
 			fail "Web Analytics is not enabled on the Vercel project — nothing is recorded (dashboard: Analytics → Enable)"
-		elif echo "$VA" | grep -qE '"(count|total|visits|pageviews)"'; then
+		elif echo "$VA" | grep -E '"(count|total|visits|pageviews)"' >/dev/null; then
 			pass "Web Analytics is enabled and queryable"
 		else
 			skip "Web Analytics enabled check (unexpected API reply: $(echo "$VA" | tail -1 | cut -c1-80))"
@@ -359,12 +560,11 @@ if [ -n "$LIVE_URL" ]; then
 	# Fixtures are drafts and never deployed, so only the every-post, projects
 	# and mobile tests apply.
 	run_browser_tests "$LIVE_URL" "Every blog post|Projects|Mobile"
-	summary
-fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Environment"
-# ---------------------------------------------------------------------------
+# Environment
+sec_env() {
 
 NODE_VERSION=$(node -v | sed 's/^v//')
 NODE_MAJOR=$(echo "$NODE_VERSION" | cut -d. -f1)
@@ -380,10 +580,11 @@ if [ -d node_modules ]; then
 else
 	fail "node_modules missing — run npm install"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Dependency health"
-# ---------------------------------------------------------------------------
+# Dependency health
+sec_deps() {
 
 # Moderate and above fail. Low advisories warn: the open one (katex, via
 # rehype-katex 7) has no non-breaking fix, and a suite that always fails is a
@@ -497,10 +698,11 @@ if [ -z "$BAD_MEDIA" ]; then
 else
 	fail "var() used inside @media condition in: $BAD_MEDIA"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Production build"
-# ---------------------------------------------------------------------------
+# Production build
+sec_build() {
 
 rm -rf dist
 BUILD_LOG=$(mktemp)
@@ -527,10 +729,11 @@ if grep -qi "No API Route handler exists" "$BUILD_LOG"; then
 else
 	pass "no missing API route handler warnings"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Build output — expected pages"
-# ---------------------------------------------------------------------------
+# Build output — expected pages
+sec_pages() {
 
 EXPECTED_FILES=(
 	"dist/index.html"
@@ -659,8 +862,8 @@ for src_file in src/content/projects/*.md src/content/projects/*.mdx; do
 	for img in "$card" "$detail"; do
 		where=$([ "$img" = "$card" ] && echo card || echo "detail page")
 		if [ -z "$img" ]; then bad="$bad; no hero on the $where"; continue; fi
-		echo "$img" | grep -qE 'alt="[^"]+"' || bad="$bad; empty alt on the $where"
-		echo "$img" | grep -qE 'src="/_astro/[^"]+\.(webp|avif|svg)"' || bad="$bad; $where hero is not an optimized asset"
+		echo "$img" | grep -E 'alt="[^"]+"' >/dev/null || bad="$bad; empty alt on the $where"
+		echo "$img" | grep -E 'src="/_astro/[^"]+\.(webp|avif|svg)"' >/dev/null || bad="$bad; $where hero is not an optimized asset"
 	done
 	if [ -z "$bad" ]; then
 		pass "project '$slug' shows its hero on the card and the detail page"
@@ -668,10 +871,11 @@ for src_file in src/content/projects/*.md src/content/projects/*.mdx; do
 		fail "project '$slug' hero: ${bad#; }"
 	fi
 done
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "RSS feed"
-# ---------------------------------------------------------------------------
+# RSS feed
+sec_rss() {
 
 if [ -f dist/rss.xml ]; then
 	if command -v xmllint >/dev/null 2>&1; then
@@ -701,10 +905,11 @@ else
 	fail "dist/rss.xml not generated — skipping RSS content checks"
 	SKIP_COUNT=$((SKIP_COUNT + 2))
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "KaTeX / math rendering"
-# ---------------------------------------------------------------------------
+# KaTeX / math rendering
+sec_katex() {
 
 # Any published post that uses math must have rendered it. With no published
 # math post (latex_test is a draft) this only warns: the browser fixtures still
@@ -759,10 +964,11 @@ elif [ "$ASTRO_BUILT" = "$ASTRO_INSTALLED" ]; then
 else
 	fail "dist/ was built by Astro v$ASTRO_BUILT but v$ASTRO_INSTALLED is installed"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Theme integrity"
-# ---------------------------------------------------------------------------
+# Theme integrity
+sec_theme() {
 # The site is a single-theme design system. Every color and face in the shipped
 # bundle should trace back to a --pub-* token; anything else is drift that will
 # not follow the palette when it changes (and did not follow it into dark mode).
@@ -784,20 +990,20 @@ else
 		fail "built CSS has off-palette colors: $(echo "$STRAY" | tr '\n' ' ')"
 	fi
 
-	if echo "$DIST_CSS" | grep -qiE '(Avenir|Helvetica Neue|Georgia|Times New Roman)[,;}]' \
-		&& ! echo "$DIST_CSS" | grep -qiE 'var\(--pub-font'; then
+	if echo "$DIST_CSS" | grep -iE '(Avenir|Helvetica Neue|Georgia|Times New Roman)[,;}]' >/dev/null \
+		&& ! echo "$DIST_CSS" | grep -iE 'var\(--pub-font' >/dev/null; then
 		fail "built CSS falls back to a pre-restyle face outside the --pub-font-* roles"
 	else
 		pass "type is confined to the three --pub-font-* roles"
 	fi
 
-	if echo "$DIST_CSS" | grep -q 'prefers-color-scheme:dark'; then
+	if echo "$DIST_CSS" | grep 'prefers-color-scheme:dark' >/dev/null; then
 		pass "dark palette ships in the bundle"
 	else
 		fail "dark palette missing from the bundle (is it commented out again?)"
 	fi
 
-	if echo "$DIST_CSS" | grep -q 'color-scheme:light dark'; then
+	if echo "$DIST_CSS" | grep 'color-scheme:light dark' >/dev/null; then
 		pass "color-scheme declared, so native UI follows the palette"
 	else
 		fail "color-scheme not declared — scrollbars and form controls will stay light"
@@ -805,12 +1011,12 @@ else
 
 	# BRIEF forbids shadows and gradients. --box-shadow/--gray-gradient are kept
 	# as no-ops, so only a real value is a violation.
-	if echo "$DIST_CSS" | grep -oE 'box-shadow:[^;}]*' | grep -qvE 'box-shadow:\s*(none|var\()'; then
+	if echo "$DIST_CSS" | grep -oE 'box-shadow:[^;}]*' | grep -vE 'box-shadow:\s*(none|var\()' >/dev/null; then
 		fail "built CSS has a live box-shadow (BRIEF: no shadows)"
 	else
 		pass "no shadows in the bundle"
 	fi
-	if echo "$DIST_CSS" | grep -qE '(linear|radial|conic)-gradient\('; then
+	if echo "$DIST_CSS" | grep -E '(linear|radial|conic)-gradient\(' >/dev/null; then
 		fail "built CSS has a gradient (BRIEF: no gradients)"
 	else
 		pass "no gradients in the bundle"
@@ -861,10 +1067,11 @@ if [ -f public/fonts/NOTICE.md ]; then
 else
 	fail "public/fonts/NOTICE.md missing — vendored fonts must carry their license"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Color contrast (WCAG AA)"
-# ---------------------------------------------------------------------------
+# Color contrast (WCAG AA)
+sec_contrast() {
 # Both palettes are checked. The bright accent is knowingly below AA for text
 # and is restricted to decoration, so it is held to the 3:1 non-text threshold
 # instead — see the note in pub-theme-terracotta.css.
@@ -921,10 +1128,11 @@ while IFS='|' read -r verdict msg; do
 		WARN) warn "$msg" ;;
 	esac
 done <<< "$CONTRAST_OUT"
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Project content quality"
-# ---------------------------------------------------------------------------
+# Project content quality
+sec_projects() {
 # A portfolio entry earns its slot with evidence. These checks catch the two
 # ways an entry stops carrying its weight: generated filler, and a link that
 # does not go anywhere.
@@ -1016,10 +1224,11 @@ if [ -z "$AUTHOR_BAD" ]; then
 else
 	fail "project page authorship note missing or wrong:$AUTHOR_BAD"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Biography consistency"
-# ---------------------------------------------------------------------------
+# Biography consistency
+sec_bio() {
 # The same facts sat on several pages and drifted apart (docs/CONTENT-REVIEW.md,
 # settled 2026-10-23). These pin the settled answers so an edit to one page
 # cannot quietly contradict another.
@@ -1067,7 +1276,7 @@ if [ -f src/components/Footer.astro ] && [ -f dist/contact/index.html ]; then
 	while IFS= read -r interest; do
 		[ -z "$interest" ] && continue
 		stem=$(echo "$interest" | awk '{print tolower($1)}' | cut -c1-6)
-		echo "$CONTACT_TEXT" | grep -q "$stem" || NOT_ON_CONTACT="$NOT_ON_CONTACT '$interest'"
+		echo "$CONTACT_TEXT" | grep "$stem" >/dev/null || NOT_ON_CONTACT="$NOT_ON_CONTACT '$interest'"
 	done <<< "$(sed -n '/class="interests"/,/<\/div>/p' src/components/Footer.astro | grep -oE '<span>[^<]+</span>' | sed -E 's#</?span>##g')"
 	if [ -z "$NOT_ON_CONTACT" ]; then
 		pass "every footer interest is named on Contact"
@@ -1075,24 +1284,26 @@ if [ -f src/components/Footer.astro ] && [ -f dist/contact/index.html ]; then
 		fail "footer interest(s) missing from the Contact intro:$NOT_ON_CONTACT"
 	fi
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Prose integrity"
-# ---------------------------------------------------------------------------
+# Prose integrity
+sec_prose() {
 # Every page but the project descriptions is Pieter's (DECISIONS #23). The
 # visible text of each block is hashed, so markup and styling can change
 # freely while any reworded sentence fails until Pieter signs it off (#25).
 check_prose dist
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Privacy and form safety"
-# ---------------------------------------------------------------------------
+# Privacy and form safety
+sec_privacy() {
 # privacy-by-design §6–§7: visitors are told what the form and analytics do,
 # and the README lists every processor (DECISIONS #22).
 
 if [ -f dist/contact/index.html ]; then
-	if grep -o '<input[^>]*name="botcheck"[^>]*>' dist/contact/index.html | grep -q 'type="checkbox"' \
-		&& grep -o '<input[^>]*name="botcheck"[^>]*>' dist/contact/index.html | grep -q 'display: none'; then
+	if grep -o '<input[^>]*name="botcheck"[^>]*>' dist/contact/index.html | grep 'type="checkbox"' >/dev/null \
+		&& grep -o '<input[^>]*name="botcheck"[^>]*>' dist/contact/index.html | grep 'display: none' >/dev/null; then
 		pass "contact form carries the hidden botcheck honeypot"
 	else
 		fail "contact form has no hidden botcheck checkbox — the form is an open spam relay"
@@ -1102,7 +1313,7 @@ if [ -f dist/contact/index.html ]; then
 	NOTE=$(sed -n '/class="privacy-note"/,/<\/p>/p' dist/contact/index.html)
 	if [ -z "$NOTE" ]; then
 		warn "Contact has no privacy note yet — Pieter writes it: Web3Forms, analytics, how to get a message deleted (privacy-by-design §7)"
-	elif echo "$NOTE" | grep -q 'Web3Forms' && echo "$NOTE" | grep -q 'Analytics' && echo "$NOTE" | grep -qi 'delete'; then
+	elif echo "$NOTE" | grep 'Web3Forms' >/dev/null && echo "$NOTE" | grep 'Analytics' >/dev/null && echo "$NOTE" | grep -i 'delete' >/dev/null; then
 		pass "Contact tells visitors where their message goes, about analytics, and how to have it deleted"
 	else
 		fail "Contact privacy note is incomplete (must name Web3Forms, analytics and deletion)"
@@ -1141,10 +1352,11 @@ if [ -f README.md ]; then
 	[ -z "$MISSING_PROC" ] && pass "README processor table lists hosting, analytics and the form backend" \
 		|| fail "README processor table is missing:$MISSING_PROC"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Accessibility"
-# ---------------------------------------------------------------------------
+# Accessibility
+sec_a11y() {
 
 MISSING_ALT=0
 # shellcheck disable=SC2044 # dist/ paths are generated, never contain spaces
@@ -1176,16 +1388,17 @@ if [ -f dist/contact/index.html ]; then
 	fi
 	# Only a warning: CI and fresh clones build without the key, and the page
 	# then renders the form disabled. --live is where a missing key fails.
-	if grep -o '<input[^>]*name="access_key"[^>]*>' dist/contact/index.html | grep -qE 'value="[^"]+"'; then
+	if grep -o '<input[^>]*name="access_key"[^>]*>' dist/contact/index.html | grep -E 'value="[^"]+"' >/dev/null; then
 		pass "contact form carries a Web3Forms access key"
 	else
 		warn "contact form built without PUBLIC_WEB3FORMS_KEY — the form renders disabled (set it in .env to test sending)"
 	fi
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Internal links"
-# ---------------------------------------------------------------------------
+# Internal links
+sec_links() {
 # Every same-site href/src in the build must resolve to a file in dist/, and a
 # #fragment must name an id on the target page. Offline and fast; the network
 # link checks are in "Outbound link integrity" and the weekly lychee job.
@@ -1235,22 +1448,23 @@ for f in sorted(set(frag_bad)): print(f'FRAG {f}')
 PYLINKS
 )
 N_INTERNAL=$(echo "$INTERNAL_OUT" | awk '/^N /{print $2}')
-if echo "$INTERNAL_OUT" | grep -q '^BROKEN '; then
+if echo "$INTERNAL_OUT" | grep '^BROKEN ' >/dev/null; then
 	echo "$INTERNAL_OUT" | sed -n 's/^BROKEN /  /p' | head -20
 	fail "$(echo "$INTERNAL_OUT" | grep -c '^BROKEN ') internal link(s) point at nothing in the build"
 else
 	pass "all ${N_INTERNAL:-0} internal links resolve to a file in the build"
 fi
-if echo "$INTERNAL_OUT" | grep -q '^FRAG '; then
+if echo "$INTERNAL_OUT" | grep '^FRAG ' >/dev/null; then
 	echo "$INTERNAL_OUT" | sed -n 's/^FRAG /  /p' | head -20
 	fail "$(echo "$INTERNAL_OUT" | grep -c '^FRAG ') link(s) to a #fragment that is not an id on the target page"
 else
 	pass "every internal #fragment names an id on its target page"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Metadata and SEO"
-# ---------------------------------------------------------------------------
+# Metadata and SEO
+sec_seo() {
 
 SITE_URL=$(grep -oE "site:\s*'[^']+'" astro.config.mjs | sed "s/.*'\(.*\)'/\1/")
 if [ -n "$SITE_URL" ]; then
@@ -1324,10 +1538,11 @@ for u in press software; do
 		fail "src/pages/$u.astro is back — it shadows the /$u/ redirect (DECISIONS #21)"
 	fi
 done
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Payload weight"
-# ---------------------------------------------------------------------------
+# Payload weight
+sec_weight() {
 # The README names loading speed a top priority, so weight is a test, not a note.
 
 HEAVY=$(find dist -type f -size +1M 2>/dev/null | sort)
@@ -1357,10 +1572,11 @@ if [ "$STOCK" = "0" ]; then
 else
 	warn "$STOCK Astro starter placeholder image(s) still shipping"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Repository hygiene"
-# ---------------------------------------------------------------------------
+# Repository hygiene
+sec_hygiene() {
 
 if git rev-parse --git-dir >/dev/null 2>&1; then
 	if git check-ignore -q .vercel/project.json 2>/dev/null; then
@@ -1412,10 +1628,11 @@ if [ -f LICENSE ]; then
 else
 	fail "no LICENSE file"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Deployment pipeline"
-# ---------------------------------------------------------------------------
+# Deployment pipeline
+sec_pipeline() {
 # What the first real CI runs taught (DECISIONS #11-#14): everything that made
 # them hang, skip or fail is pinned here so it cannot come back unnoticed.
 
@@ -1487,7 +1704,7 @@ fi
 # `security / gate` (Vercel Deployment Checks, DECISIONS #26). Vercel matches
 # them by name: rename a job and the check never reports, so production never
 # moves again.
-if grep -qE '^  tests:$' "$CI_YML" 2>/dev/null && ! awk '/^  tests:$/{f=1;next} f && /^  [a-z_-]+:$/{exit} f && /^    name:/{print}' "$CI_YML" | grep -vq 'name: *tests$'; then
+if grep -qE '^  tests:$' "$CI_YML" 2>/dev/null && ! awk '/^  tests:$/{f=1;next} f && /^  [a-z_-]+:$/{exit} f && /^    name:/{print}' "$CI_YML" | grep -v 'name: *tests$' >/dev/null; then
 	pass "ci.yml has the job 'tests' that production waits for"
 else
 	fail "ci.yml must keep a job named 'tests': Vercel's Deployment Check waits for that name (DECISIONS #26)"
@@ -1503,7 +1720,7 @@ fi
 # write permissions stay on the job, and the token stays out of .git.
 SYNC_YML=.github/workflows/sync-projects.yml
 if [ -f "$SYNC_YML" ]; then
-	if awk '/^jobs:/{exit} {print}' "$SYNC_YML" | grep -qE 'contents: *write|pull-requests: *write'; then
+	if awk '/^jobs:/{exit} {print}' "$SYNC_YML" | grep -E 'contents: *write|pull-requests: *write' >/dev/null; then
 		fail "$SYNC_YML grants write at workflow level; keep it on the sync job (DECISIONS #29)"
 	else
 		pass "$SYNC_YML: write permissions only at job level"
@@ -1533,10 +1750,11 @@ elif VP_OUT=$(vercel-project check 2>&1); then
 else
 	fail "vercel-project check reports drift: $(echo "$VP_OUT" | grep '✗' | sed 's/^ *//' | tr '\n' ' ')"
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Deploy status"
-# ---------------------------------------------------------------------------
+# Deploy status
+sec_deploy() {
 # The latest production deploy on the card, the detail page and as "Recently
 # deployed" (DECISIONS #30). Three layers: the pure logic of
 # src/utils/ci-status.ts under node --test (no network); the real build's link
@@ -1566,10 +1784,11 @@ for fn in pickDeployment isRecent deployLinkOf isProductionEnv buildCommitOf for
 		fail "ci-status unit tests do not cover $fn"
 	fi
 done
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Portfolio sync"
-# ---------------------------------------------------------------------------
+# Portfolio sync
+sec_sync() {
 # scripts/sync-projects.sh against fixtures (SYNC_FROM_DIR), run from a copy in
 # a scratch tree so the real pages are never touched (DECISIONS #20).
 SY=$(mktemp -d)
@@ -1635,10 +1854,11 @@ else
 	fail "sync left good.md or its hero after public: false"
 fi
 rm -rf "$SY"
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Outbound link integrity"
-# ---------------------------------------------------------------------------
+# Outbound link integrity
+sec_outbound() {
 # A dead source link on a project entry is worse than no link. This section is
 # the one that needs the network; pass --offline to skip it.
 
@@ -1676,7 +1896,7 @@ else
 						# answer". A demo link that hangs is a real defect — free-tier
 						# hosts cold-start slowly, and a visitor will not wait either.
 						if [ "$NET_OK" = "1" ]; then
-							if printf '%s\n' $DEMO_URLS | grep -qxF "$url"; then
+							if printf '%s\n' $DEMO_URLS | grep -xF "$url" >/dev/null; then
 								fail "demo $url did not respond within 12s — a listed demo must work; remove its demoUrl"
 							else
 								warn "$url did not respond within 12s (cold start or down)"
@@ -1721,10 +1941,11 @@ else
 		[ "$PAGE_DEAD" = "0" ] && pass "$PAGE_N outbound links on /reading/ and /about/ answer (${PAGE_SLOW} slow)"
 	fi
 fi
+	verdict
+}
 
-# ---------------------------------------------------------------------------
-section "Dev server smoke test"
-# ---------------------------------------------------------------------------
+# Dev server smoke test
+sec_dev() {
 
 # Start the dev server as a background process with an explicit flag. Astro 7
 # only backgrounds on its own when it detects an AI agent as the parent
@@ -1797,5 +2018,48 @@ else
 fi
 
 cleanup
+	verdict
+}
 
+# --- the suite ------------------------------------------------------------------------------------
+
+suite() {
+    local s why=""
+    [ -n "$LIVE_URL" ] && why="--live checks only the deployed site"
+    for s in env deps build pages rss katex theme contrast projects bio prose privacy a11y links seo weight hygiene pipeline deploy sync outbound dev; do
+        if [ -n "$why" ]; then skip_step "$s" "$why"
+        elif [ "$s" = outbound ] && [ "$OFFLINE" -eq 1 ]; then skip_step outbound "--offline (needs the network)"
+        else run_step "$s" "sec_$s"; fi
+    done
+    if [ -n "$LIVE_URL" ]; then run_step live sec_live
+    else skip_step live "pass --live <url>"; fi
+}
+
+suite
+[ "$TOTAL" -gt 0 ] || { echo "No step named '$ONLY' (see ./test.sh --list)"; exit 2; }
+if [ "$LIST" -eq 1 ]; then PHASE=list; suite; exit 0; fi
+
+# ---------------------------------------------------------------------------
+# --bless-prose: rebuild and sign off on the current prose, then stop.
+# ---------------------------------------------------------------------------
+if [ "$BLESS_PROSE" = "1" ]; then
+	npm run build > /dev/null 2>&1 || { echo "build failed; nothing signed off"; exit 1; }
+	{
+		echo "# Signed-off prose: route, sha256 of the block's visible text, a snippet."
+		echo "# Regenerate only on Pieter's word: ./test.sh --bless-prose (DECISIONS #25)."
+		prose_lines dist
+	} > "$PROSE_MANIFEST"
+	echo "Wrote $PROSE_MANIFEST ($(grep -vc '^#' "$PROSE_MANIFEST") blocks). Changes since the last commit:"
+	git --no-pager diff -U0 -- "$PROSE_MANIFEST" | grep -E '^[+-][^+-]' | cut -f1,3 || echo "  (none, or the file is new)"
+	exit 0
+fi
+
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-test.XXXXXX")"
+KEEP_LOGS=0   # a failed step sets this: its full log is worth reading
+# cleanup stops the dev server the dev step starts (Astro 7 runs it as a background daemon).
+trap 'cleanup; [ "$KEEP_LOGS" -eq 1 ] || rm -rf "$LOG_DIR"' EXIT
+T0=$SECONDS
+preamble
+PHASE=run; suite
+notes
 summary
