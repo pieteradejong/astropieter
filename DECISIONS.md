@@ -937,3 +937,25 @@ that:
   0 FAIL, 7 WARN (`tap-target-small`; the CI-row links are 24px, WCAG 2.5.8 AA, as in #28).
 - NOT YET: the `link-report` workflow green on `main` after merge, and a real `deploy-project`
   run refreshing padj. It is stub-tested in dotfiles (D81); the real run is a dotfiles TODO item.
+
+## 31. npm `overrides` force css-select 7 and css-what 8.1 under Astro's svgo
+**Date:** 2026-12-11
+**Context:** Three moderate advisories against `css-what` 7.0.0 (GHSA-4x64-245j-54h4,
+GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) turned `test.sh`'s `npm audit --audit-level=moderate`
+red. The chain is astro → svgo 4.1.0 → css-select 6.0.0 → css-what 7.0.0. The fix is in css-what
+8.1.0, a major version that is ESM-only, and css-select 7.0.0 is the first version to accept it.
+Astro 7.5.1, the latest, still depends on svgo ^4.1.0, and svgo 4.1.0 is svgo's latest, so no
+upstream bump clears it.
+**Decision:** `package.json` `overrides` pin `css-select` 7.0.0 and `css-what` 8.1.0 (exact). Remove
+both when an svgo release depends on css-select 7 or later. `npm ls css-what` then shows no
+"overridden".
+**Rejected:**
+- Raising the audit threshold, or allowlisting these advisories like the katex low: that hides a
+  moderate advisory that a version bump fixes.
+- Waiting for upstream: every commit is blocked until then, the Astro bump included.
+**Verified:**
+- `npm ls css-what css-select` → css-select@7.0.0 and css-what@8.1.0, both overridden, under svgo@4.1.0.
+- `npm audit --audit-level=moderate` → only the 4 known katex lows.
+- svgo on the override: `optimize()` with `inlineStyles` resolves `.a > rect` and inlines the
+  style. `public/qr.svg` optimizes 19321 → 4258 bytes without an error.
+- `./test.sh` → 314 passed, 0 failed, 14 warnings, exit 0 (astro 7.5.1).

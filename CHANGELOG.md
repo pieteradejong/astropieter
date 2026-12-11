@@ -21,6 +21,7 @@ live.
 - The page scrolls as the document again, not inside `<body>`: `html, body` drop `height: 100%` and use `overflow-x: clip` instead of `hidden`. On iOS Safari the bars now collapse and tap-to-top works (mobile-vetting `body-scroller`, TODO 2026-11-16).
 
 ### Security
+- `astro` 7.4.14 → 7.5.1, `@astrojs/markdown-remark` 7.3.1 → 7.4.0, `@astrojs/mdx` 8.0.2 → 8.2.0, `@astrojs/sitemap` 3.7.4 → 3.7.8 (exact pins). `package.json` `overrides` pin `css-select` 7.0.0 and `css-what` 8.1.0 under svgo, for three moderate css-what advisories that had turned `test.sh`'s `npm audit` red (DECISIONS #31, 2026-12-11).
 - `@astrojs/rss` 4.0.19 → 4.0.20 (exact pin), which pulls `fast-xml-parser` 5.12.1 for GHSA-474x-hrwr-fgx4 and GHSA-7cfw-w2rf-f3jc (moderate DoS). The new advisory turned `tests` red on `main` (`2c3d190`, run 46794176791) through `test.sh`'s `npm audit --audit-level=moderate` (2026-12-01).
 - `astro` 7.4.12 → 7.4.14 (exact pin), the latest stable patch release; `./test.sh` 313 passed, 0 failed (2026-12-01).
 - `astro` 7.3.5 → 7.4.12 (exact pin) for GHSA-mh32-jxcr-mh9f (XSS via attribute injection in dynamic tag names, moderate, affects ≤ 7.4.6), which failed `test.sh`'s `npm audit --audit-level=moderate`. The math pipeline is unchanged: the KaTeX browser fixtures pass on 7.4.12 (2026-11-14).
